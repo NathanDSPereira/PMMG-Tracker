@@ -1,0 +1,28 @@
+import { useCallback, useEffect, useState } from 'react';
+import { listarAssuntos, listarMaterias, inicializar } from '../services/materiaService.js';
+import { listarRegistros } from '../services/registroService.js';
+import { lerSettings } from '../services/settingsService.js';
+import { chavesComFalha, disponivel, observar } from '../services/storageService.js';
+
+function carregar() {
+  const dados = {
+    registros: listarRegistros(),
+    materias: [...listarMaterias()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    assuntos: [...listarAssuntos()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    settings: lerSettings(),
+  };
+  return { ...dados, falhas: chavesComFalha(), semArmazenamento: !disponivel() };
+}
+
+// Estado único: toda gravação passa por recarregar(), o que atualiza indicadores e gráficos (6.5).
+export function useAppData() {
+  const [dados, setDados] = useState(() => {
+    try {
+      inicializar();
+    } catch { /* o aviso de armazenamento indisponível cobre este caso */ }
+    return carregar();
+  });
+  const recarregar = useCallback(() => setDados(carregar()), []);
+  useEffect(() => observar(recarregar), [recarregar]);
+  return { ...dados, recarregar };
+}

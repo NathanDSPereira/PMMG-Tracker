@@ -1,0 +1,16 @@
+/* Paleta da seção 4.2 do documento */
+:root {
+  color-scheme: dark;
+  --bg: #0D0D0D;
+  --bg-2: #141414;
+  --card: #1B1B1B;
+  --border: #292929;
+  --accent: #FF6A13;
+  --text: #F5F5F5;
+  --text-2: #A1A1AA;
+  --ok: #22C55E;
+  --bad: #EF4444;
+  --warn: #EAB308;
+  --sidebar-w: 240px;
+  --radius: 10px;
+}
