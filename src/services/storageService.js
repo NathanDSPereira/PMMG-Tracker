@@ -1,8 +1,16 @@
 // Único ponto da aplicação que acessa o LocalStorage (documento, seção 8.3).
 // Para migrar para uma API REST, substitua este arquivo e os serviços que o usam.
-import { SCHEMA_VERSION } from '../data/config.js';
+import { KEYS, SCHEMA_VERSION } from '../data/config.js';
 
 const avisos = new Set();
+
+// Chaves sincronizadas entre abas, derivadas de KEYS (F44) em vez de um prefixo literal.
+const CHAVES_SINCRONIZADAS = new Set(Object.values(KEYS));
+
+// A gravação de teste serve só para detectar bloqueio e acontece uma única vez
+// por sessão, nunca durante o ciclo de carga (F11).
+const CHAVE_TESTE = 'pmmg_tracker_teste';
+let armazenamentoVerificado;
 
 function armazenamento() {
   try {
@@ -13,16 +21,21 @@ function armazenamento() {
 }
 
 export function disponivel() {
+  if (armazenamentoVerificado !== undefined) return armazenamentoVerificado;
   const s = armazenamento();
-  if (!s) return false;
+  if (!s) {
+    armazenamentoVerificado = false;
+    return armazenamentoVerificado;
+  }
   try {
-    s.setItem('pmmg_tracker_teste', '1');
-    s.removeItem('pmmg_tracker_teste');
-    return true;
+    s.setItem(CHAVE_TESTE, '1');
+    s.removeItem(CHAVE_TESTE);
+    armazenamentoVerificado = true;
   } catch {
     // Sem espaço para gravar ainda permite ler o que já existe.
-    return s.length > 0;
+    armazenamentoVerificado = s.length > 0;
   }
+  return armazenamentoVerificado;
 }
 
 export function ler(chave, padrao) {
@@ -39,8 +52,12 @@ export function ler(chave, padrao) {
     return envelope.data;
   } catch {
     // Preserva o conteúdo ilegível para recuperação manual antes de qualquer sobrescrita.
+    // Só grava quando a cópia ainda não existe ou mudou: reler não gera novas escritas (F14).
     try {
-      if (bruto !== null) s.setItem(`${chave}_corrompido`, bruto);
+      if (bruto !== null) {
+        const copia = `${chave}_corrompido`;
+        if (s.getItem(copia) !== bruto) s.setItem(copia, bruto);
+      }
     } catch { /* sem espaço: o original continua na chave */ }
     avisos.add(chave);
     return padrao;
@@ -89,7 +106,9 @@ export function tamanhoEmBytes(chaves) {
 export function observar(callback) {
   if (typeof window === 'undefined') return () => {};
   const ouvir = (e) => {
-    if (!e.key || e.key.startsWith('pmmg_tracker_')) callback();
+    // e.key === null indica localStorage.clear() em outra aba; o restante só
+    // sincroniza chaves conhecidas, ignorando a chave de teste e cópias _corrompido.
+    if (e.key === null || CHAVES_SINCRONIZADAS.has(e.key)) callback();
   };
   window.addEventListener('storage', ouvir);
   return () => window.removeEventListener('storage', ouvir);

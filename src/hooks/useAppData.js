@@ -11,11 +11,13 @@ function carregar() {
     assuntos: [...listarAssuntos()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
     settings: lerSettings(),
   };
-  return { ...dados, falhas: chavesComFalha(), semArmazenamento: !disponivel() };
+  return { ...dados, falhas: chavesComFalha() };
 }
 
 // Estado único: toda gravação passa por recarregar(), o que atualiza indicadores e gráficos (6.5).
 export function useAppData() {
+  // Verificado uma única vez por sessão: recarregar nunca escreve no storage (F11).
+  const [semArmazenamento] = useState(() => !disponivel());
   const [dados, setDados] = useState(() => {
     try {
       inicializar();
@@ -24,5 +26,5 @@ export function useAppData() {
   });
   const recarregar = useCallback(() => setDados(carregar()), []);
   useEffect(() => observar(recarregar), [recarregar]);
-  return { ...dados, recarregar };
+  return { ...dados, semArmazenamento, recarregar };
 }
