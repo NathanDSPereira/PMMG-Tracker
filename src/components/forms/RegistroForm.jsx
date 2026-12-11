@@ -128,7 +128,8 @@ export default function RegistroForm({ app, registro, onSalvar, onCancelar }) {
             </Campo>
           </>
         )}
-        <Campo rotulo={`Tempo de estudo (minutos)${f.semQuestoes ? ' *' : ''}`} id="r-tempoEstudo" erro={erros.tempoEstudo}>
+        <Campo rotulo="Tempo de estudo (minutos) *" id="r-tempoEstudo" erro={erros.tempoEstudo}
+          dica="Obrigatório. Informe 0 se não cronometrou.">
           <input type="number" inputMode="numeric" min="0" step="1" {...props('tempoEstudo')} />
         </Campo>
         <div className="field wide">

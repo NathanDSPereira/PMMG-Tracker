@@ -61,6 +61,12 @@ test('validações da seção 5.2', () => {
   assert.deepEqual(campos({ data: '2026-12-08' }), ['data']);
   assert.deepEqual(campos({ materiaId: 'x' }), ['materiaId']);
   assert.deepEqual(campos({ tempoEstudo: -5 }), ['tempoEstudo']);
+  assert.deepEqual(campos({ tempoEstudo: '' }), ['tempoEstudo']);
+  assert.deepEqual(campos({ tempoEstudo: undefined }), ['tempoEstudo']);
+  assert.deepEqual(campos({ tempoEstudo: '   ' }), ['tempoEstudo']);
+  assert.deepEqual(campos({ tempoEstudo: 'abc' }), ['tempoEstudo']);
+  assert.deepEqual(campos({ tempoEstudo: '0' }), []);
+  assert.deepEqual(campos({ semQuestoes: true, totalQuestoes: 0, acertos: 0, tempoEstudo: 0 }), ['tempoEstudo']);
   assert.throws(() => R.criarRegistro(base({ acertos: 99 })));
   assert.equal(R.listarRegistros().length, 0);
 });

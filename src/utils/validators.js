@@ -1,12 +1,11 @@
 import { hojeLocal, isDataValida } from './dates.js';
 import { normalizar } from './formatters.js';
-import { avaliarRegistro, classificarRegistros } from './registroRegras.js';
+import { avaliarRegistro, classificarRegistros, normalizarNumero } from './registroRegras.js';
 
-const vazio = (v) => v === '' || v === null || v === undefined;
 const inteiroNaoNegativo = (v) => Number.isInteger(v) && v >= 0;
-const numero = (v) => (vazio(v) ? NaN : Number(v));
 
 // Converte os valores do formulário para os tipos gravados.
+// O mesmo parser da leitura é usado aqui: vazio/inválido vira null, nunca 0.
 export function normalizarRegistro(e) {
   const semQuestoes = Boolean(e.semQuestoes);
   return {
@@ -14,9 +13,9 @@ export function normalizarRegistro(e) {
     materiaId: e.materiaId,
     assuntoId: e.assuntoId || null,
     banca: String(e.banca ?? '').trim(),
-    totalQuestoes: semQuestoes ? 0 : numero(e.totalQuestoes),
-    acertos: semQuestoes ? 0 : numero(e.acertos),
-    tempoEstudo: vazio(e.tempoEstudo) ? 0 : numero(e.tempoEstudo),
+    totalQuestoes: semQuestoes ? 0 : normalizarNumero(e.totalQuestoes),
+    acertos: semQuestoes ? 0 : normalizarNumero(e.acertos),
+    tempoEstudo: normalizarNumero(e.tempoEstudo),
     observacoes: String(e.observacoes ?? '').trim(),
   };
 }
@@ -54,7 +53,7 @@ export function validarRegistro(entrada, { materias, assuntos }, ref = hojeLocal
         );
         break;
       case 'tempoEstudo':
-        registrar('tempoEstudo', 'Informe o tempo em minutos inteiros (0 ou mais).');
+        registrar('tempoEstudo', 'Informe o tempo de estudo em minutos inteiros (0 ou mais).');
         break;
       case 'registro':
         if (problema.mensagem === 'sem questões e sem tempo de estudo') {

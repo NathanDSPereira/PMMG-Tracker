@@ -11,7 +11,9 @@ const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d
 
 const vazio = (v) => v === '' || v === null || v === undefined;
 
-const paraNumero = (valor) => {
+// Parser único para os campos numéricos do registro. Ausência/invalidez
+// continuam representadas por null; nunca são convertidas em zero.
+export const normalizarNumero = (valor) => {
   if (typeof valor === 'number') return Number.isFinite(valor) ? valor : null;
   if (typeof valor === 'string' && valor.trim() !== '') {
     const n = Number(valor);
@@ -32,7 +34,7 @@ function listarProblema(problemas, campo, mensagem) {
 }
 
 function avaliarNumerico(problemas, campo, mensagemBase, valor) {
-  const n = paraNumero(valor);
+  const n = normalizarNumero(valor);
   if (n === null) {
     listarProblema(problemas, campo, `${mensagemBase} ausente ou inválido`);
     return null;

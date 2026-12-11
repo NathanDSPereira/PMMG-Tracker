@@ -216,6 +216,79 @@ test('formulário e leitura compartilham a mesma classificação', () => {
   assert.equal(G.avaliarRegistro(base({ totalQuestoes: 0, acertos: 0, tempoEstudo: 30 }), ctx, REF).valido, true);
 });
 
+test('R1: tempo ausente, vazio, null, espaços e não numérico não vira zero', () => {
+  for (const tempo of [undefined, '', null, '   ', 'abc']) {
+    const entrada = base({ totalQuestoes: 10, acertos: 5, tempoEstudo: tempo });
+    const normalizado = V.normalizarRegistro(entrada);
+    assert.equal(normalizado.tempoEstudo, null, JSON.stringify(tempo));
+
+    const leitura = G.avaliarRegistro(normalizado, ctx, REF);
+    assert.equal(leitura.valido, false, JSON.stringify(tempo));
+    assert.ok(leitura.problemas.some((p) => p.campo === 'tempoEstudo'), JSON.stringify(tempo));
+
+    const erros = V.validarRegistro(entrada, ctx, REF);
+    assert.deepEqual(Object.keys(erros), ['tempoEstudo'], JSON.stringify(tempo));
+  }
+});
+
+test('R1: zero explícito é válido com questões e números válidos são preservados', () => {
+  const zero = base({ totalQuestoes: 10, acertos: 5, tempoEstudo: '0' });
+  assert.equal(V.normalizarRegistro(zero).tempoEstudo, 0);
+  assert.deepEqual(V.validarRegistro(zero, ctx, REF), {});
+  assert.equal(G.avaliarRegistro(V.normalizarRegistro(zero), ctx, REF).valido, true);
+
+  const comEspacos = base({ totalQuestoes: 10, acertos: 5, tempoEstudo: ' 5 ' });
+  assert.equal(V.normalizarRegistro(comEspacos).tempoEstudo, 5);
+  assert.deepEqual(V.validarRegistro(comEspacos, ctx, REF), {});
+
+  for (const tempo of [-1, 2.5, true, Infinity]) {
+    const entrada = base({ totalQuestoes: 10, acertos: 5, tempoEstudo: tempo });
+    assert.deepEqual(Object.keys(V.validarRegistro(entrada, ctx, REF)), ['tempoEstudo'], JSON.stringify(tempo));
+  }
+});
+
+test('R1: exceção de estudo sem questões é preservada', () => {
+  const estudo = base({ semQuestoes: true, totalQuestoes: 10, acertos: 5, tempoEstudo: 30 });
+  const normalizado = V.normalizarRegistro(estudo);
+  assert.deepEqual(
+    [normalizado.totalQuestoes, normalizado.acertos, normalizado.tempoEstudo],
+    [0, 0, 30],
+  );
+  assert.deepEqual(V.validarRegistro(estudo, ctx, REF), {});
+  assert.equal(G.avaliarRegistro(normalizado, ctx, REF).valido, true);
+
+  const estudoZero = base({ semQuestoes: true, totalQuestoes: 0, acertos: 0, tempoEstudo: 0 });
+  assert.deepEqual(Object.keys(V.validarRegistro(estudoZero, ctx, REF)), ['tempoEstudo']);
+  assert.equal(G.avaliarRegistro(V.normalizarRegistro(estudoZero), ctx, REF).valido, false);
+
+  // Exceção documentada 5.2 × 6.6: a leitura aceita 0/0/30; o formulário sem a flag exige total > 0.
+  const semFlag = base({ totalQuestoes: 0, acertos: 0, tempoEstudo: 30 });
+  assert.equal(G.avaliarRegistro(V.normalizarRegistro(semFlag), ctx, REF).valido, true);
+  assert.deepEqual(Object.keys(V.validarRegistro(semFlag, ctx, REF)), ['totalQuestoes']);
+});
+
+test('R1: serviço exige tempo explícito e persiste zero apenas quando informado', () => {
+  gravar(KEYS.materias, materias);
+  gravar(KEYS.assuntos, assuntos);
+  const entrada = { data: D.hojeLocal(), materiaId: 'm1', totalQuestoes: 10, acertos: 5, banca: 'FGV' };
+
+  for (const tempoEstudo of [undefined, '', null, '   ', 'abc', -1, 2.5]) {
+    assert.throws(() => R.criarRegistro({ ...entrada, tempoEstudo }), /tempo/i, JSON.stringify(tempoEstudo));
+  }
+  assert.equal(R.listarRegistros().length, 0);
+
+  const criado = R.criarRegistro({ ...entrada, tempoEstudo: 0 });
+  assert.equal(criado.tempoEstudo, 0);
+  assert.equal(R.listarRegistros()[0].tempoEstudo, 0);
+
+  const estudo = R.criarRegistro({ ...entrada, semQuestoes: true, totalQuestoes: 0, acertos: 0, tempoEstudo: 30 });
+  assert.deepEqual([estudo.totalQuestoes, estudo.acertos, estudo.tempoEstudo], [0, 0, 30]);
+  assert.throws(
+    () => R.criarRegistro({ ...entrada, semQuestoes: true, totalQuestoes: 0, acertos: 0, tempoEstudo: 0 }),
+    /Sem questões|tempo/i,
+  );
+});
+
 test('campos internos não são persistidos e o id ausente continua ausente', () => {
   gravar(KEYS.materias, materias);
   gravar(KEYS.assuntos, assuntos);
