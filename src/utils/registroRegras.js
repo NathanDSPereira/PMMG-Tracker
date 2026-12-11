@@ -23,8 +23,14 @@ export const normalizarNumero = (valor) => {
 };
 
 // Só um id string não vazio conta como identidade. O valor bruto continua no storage.
+// O id original é preservado para exibição, _key e persistência.
 export const idDeRegistro = (bruto) =>
   bruto && typeof bruto === 'object' && typeof bruto.id === 'string' && bruto.id.trim() !== '' ? bruto.id : null;
+
+// Chave canônica usada apenas para comparar identidades. Ela nunca é persistida
+// e nunca substitui o id original: "r1" e " r1 " são a mesma identidade lógica.
+export const chaveIdentidade = (id) =>
+  typeof id === 'string' && id.trim() !== '' ? id.trim() : null;
 
 const timestampValido = (valor) =>
   vazio(valor) || (typeof valor === 'string' && ISO_TIMESTAMP.test(valor) && !Number.isNaN(Date.parse(valor)));
@@ -122,15 +128,16 @@ export function classificarRegistros(lista, ctx = {}, ref = hojeLocal()) {
   const snapshotId = novoId();
   const contagemId = new Map();
   for (const bruto of brutos) {
-    const id = idDeRegistro(bruto);
-    if (id) contagemId.set(id, (contagemId.get(id) || 0) + 1);
+    const chave = chaveIdentidade(bruto?.id);
+    if (chave) contagemId.set(chave, (contagemId.get(chave) || 0) + 1);
   }
 
   const avaliacoes = brutos.map((bruto, indice) => {
     const id = idDeRegistro(bruto);
     const avaliacao = avaliarRegistro(bruto, ctx, ref);
     const problemasIdentidade = [...avaliacao.problemasIdentidade];
-    if (id && (contagemId.get(id) ?? 0) > 1) {
+    const chave = chaveIdentidade(bruto?.id);
+    if (chave && (contagemId.get(chave) ?? 0) > 1) {
       listarProblema(problemasIdentidade, 'id', 'identificador repetido');
     }
     return {

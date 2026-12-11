@@ -1,5 +1,6 @@
 import { KEYS } from '../data/config.js';
 import { novoId } from '../utils/ids.js';
+import { chaveIdentidade } from '../utils/registroRegras.js';
 import { normalizarRegistro, normalizarRegistrosLidos, validarRegistro } from '../utils/validators.js';
 import { gravar, ler } from './storageService.js';
 
@@ -21,7 +22,19 @@ const semCamposInternos = (registro) =>
 export const listarRegistros = () => lerRegistros().registros.map(semCamposInternos);
 
 function exigirId(id, acao) {
-  if (!id) throw new Error(`Registro sem identificador não pode ser ${acao}.`);
+  if (!chaveIdentidade(id)) throw new Error(`Registro sem identificador não pode ser ${acao}.`);
+}
+
+// Compara identidades pela chave canônica, sem alterar o id original.
+function ocorrenciasPorIdentidade(lista, id) {
+  const chave = chaveIdentidade(id);
+  return chave ? lista.filter((r) => chaveIdentidade(r.id) === chave) : [];
+}
+
+function exigirOperacaoUnica(ocorrencias, acao) {
+  if (ocorrencias.length > 1) {
+    throw new Error(`Há ${ocorrencias.length} registros com este identificador; a ${acao} foi bloqueada para não afetar outras ocorrências.`);
+  }
 }
 
 function preparar(entrada) {
@@ -40,14 +53,21 @@ export function criarRegistro(entrada) {
 export function atualizarRegistro(id, entrada) {
   exigirId(id, 'editado');
   const lista = listarRegistros();
-  const atual = lista.find((r) => r.id === id);
+  const ocorrencias = ocorrenciasPorIdentidade(lista, id);
+  exigirOperacaoUnica(ocorrencias, 'edição');
+  const atual = ocorrencias[0];
   if (!atual) throw new Error('Registro não encontrado.');
   const novo = { ...atual, ...preparar(entrada), updatedAt: new Date().toISOString() };
-  gravar(KEYS.registros, lista.map((r) => (r.id === id ? novo : r)));
+  gravar(KEYS.registros, lista.map((r) => (r === atual ? novo : r)));
   return novo;
 }
 
 export function excluirRegistro(id) {
   exigirId(id, 'excluído');
-  gravar(KEYS.registros, listarRegistros().filter((r) => r.id !== id));
+  const lista = listarRegistros();
+  const ocorrencias = ocorrenciasPorIdentidade(lista, id);
+  exigirOperacaoUnica(ocorrencias, 'exclusão');
+  const atual = ocorrencias[0];
+  if (!atual) throw new Error('Registro não encontrado.');
+  gravar(KEYS.registros, lista.filter((r) => r !== atual));
 }

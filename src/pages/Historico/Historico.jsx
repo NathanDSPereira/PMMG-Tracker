@@ -6,6 +6,7 @@ import RegistroForm from '../../components/forms/RegistroForm.jsx';
 import { atualizarRegistro, excluirRegistro } from '../../services/registroService.js';
 import { calcularAproveitamento, calcularErros, filtrarPorIntervalo, intervaloDoPeriodo, porBanca } from '../../utils/calculations.js';
 import { formatData, formatTempo, normalizar } from '../../utils/formatters.js';
+import { chaveIdentidade } from '../../utils/registroRegras.js';
 
 const FILTROS = { busca: '', assuntoId: '', banca: '', periodo: { tipo: 'tudo' }, ordem: 'desc' };
 
@@ -31,6 +32,20 @@ export default function Historico({ app, navegar }) {
   const materia = new Map(app.materias.map((m) => [m.id, m.nome]));
   const assunto = new Map(app.assuntos.map((a) => [a.id, a]));
   const bancas = porBanca(app.registros.filter((r) => r.banca)).sort((a, b) => a.nome.localeCompare(b.nome));
+
+  // Identidade para operações: compara sem alterar o id original.
+  const contagemIds = new Map();
+  for (const r of app.registros) {
+    const chave = chaveIdentidade(r.id);
+    if (chave) contagemIds.set(chave, (contagemIds.get(chave) ?? 0) + 1);
+  }
+  const motivoBloqueio = (r) => {
+    const chave = chaveIdentidade(r.id);
+    if (!chave) return 'Este registro não tem identificador e não pode ser editado ou excluído com segurança.';
+    const n = contagemIds.get(chave) ?? 0;
+    if (n > 1) return `Há ${n} registros com este identificador. Editar ou excluir agora poderia afetar o registro errado; a ação foi bloqueada.`;
+    return null;
+  };
 
   const lista = filtrarPorIntervalo(app.registros, intervaloDoPeriodo(filtros.periodo))
     .filter((r) => normalizar(materia.get(r.materiaId)).includes(normalizar(filtros.busca)))
@@ -87,23 +102,38 @@ export default function Historico({ app, navegar }) {
                 <tr>{['Data', 'Matéria', 'Assunto', 'Banca', 'Total', 'Acertos', 'Erros', 'Tempo', 'Aproveit.', 'Ações'].map((c) => <th key={c} scope="col">{c}</th>)}</tr>
               </thead>
               <tbody>
-                {visiveis.map((r) => (
-                  <tr key={r.id}>
-                    <td data-label="Data">{formatData(r.data)}</td>
-                    <td data-label="Matéria">{materia.get(r.materiaId)}</td>
-                    <td data-label="Assunto">{assunto.get(r.assuntoId)?.nome ?? '—'}{r.observacoes && <span className="muted small block">{r.observacoes}</span>}</td>
-                    <td data-label="Banca">{r.banca || '—'}</td>
-                    <td data-label="Total">{r.totalQuestoes}</td>
-                    <td data-label="Acertos">{r.acertos}</td>
-                    <td data-label="Erros">{calcularErros(r.totalQuestoes, r.acertos)}</td>
-                    <td data-label="Tempo">{formatTempo(r.tempoEstudo)}</td>
-                    <td data-label="Aproveitamento"><Percentual valor={calcularAproveitamento(r.totalQuestoes, r.acertos)} /></td>
-                    <td data-label="Ações" className="row-actions">
-                      <button type="button" className="btn icon" onClick={() => setEditando(r)} aria-label={`Editar registro de ${formatData(r.data)}`} title="Editar"><IconEditar /></button>
-                      <button type="button" className="btn icon" onClick={() => setExcluindo(r)} aria-label={`Excluir registro de ${formatData(r.data)}`} title="Excluir"><IconExcluir /></button>
-                    </td>
-                  </tr>
-                ))}
+                {visiveis.map((r) => {
+                  const motivo = motivoBloqueio(r);
+                  return (
+                    <tr key={r._key}>
+                      <td data-label="Data">{formatData(r.data)}</td>
+                      <td data-label="Matéria">{materia.get(r.materiaId)}</td>
+                      <td data-label="Assunto">{assunto.get(r.assuntoId)?.nome ?? '—'}{r.observacoes && <span className="muted small block">{r.observacoes}</span>}</td>
+                      <td data-label="Banca">{r.banca || '—'}</td>
+                      <td data-label="Total">{r.totalQuestoes}</td>
+                      <td data-label="Acertos">{r.acertos}</td>
+                      <td data-label="Erros">{calcularErros(r.totalQuestoes, r.acertos)}</td>
+                      <td data-label="Tempo">{formatTempo(r.tempoEstudo)}</td>
+                      <td data-label="Aproveitamento"><Percentual valor={calcularAproveitamento(r.totalQuestoes, r.acertos)} /></td>
+                      <td data-label="Ações" className="row-actions">
+                        <button type="button" className="btn icon" aria-disabled={motivo ? 'true' : undefined}
+                          onClick={() => {
+                            if (motivo) { avisar(motivo, 'erro'); return; }
+                            setEditando(r);
+                          }}
+                          aria-label={motivo ? `Editar registro de ${formatData(r.data)} — ${motivo}` : `Editar registro de ${formatData(r.data)}`}
+                          title={motivo ?? 'Editar'}><IconEditar /></button>
+                        <button type="button" className="btn icon" aria-disabled={motivo ? 'true' : undefined}
+                          onClick={() => {
+                            if (motivo) { avisar(motivo, 'erro'); return; }
+                            setExcluindo(r);
+                          }}
+                          aria-label={motivo ? `Excluir registro de ${formatData(r.data)} — ${motivo}` : `Excluir registro de ${formatData(r.data)}`}
+                          title={motivo ?? 'Excluir'}><IconExcluir /></button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -120,6 +150,8 @@ export default function Historico({ app, navegar }) {
       {editando && (
         <Modal titulo="Editar registro" onClose={() => setEditando(null)}>
           <RegistroForm app={app} registro={editando} onCancelar={() => setEditando(null)} onSalvar={(dados) => {
+            const motivo = motivoBloqueio(editando);
+            if (motivo) { avisar(motivo, 'erro'); return; }
             atualizarRegistro(editando.id, dados);
             app.recarregar();
             setEditando(null);
@@ -131,6 +163,8 @@ export default function Historico({ app, navegar }) {
         <Confirmacao titulo="Excluir registro?" onClose={() => setExcluindo(null)}
           mensagem={`O registro de ${materia.get(excluindo.materiaId)} em ${formatData(excluindo.data)} será apagado. Esta ação não pode ser desfeita.`}
           onConfirm={() => {
+            const motivo = motivoBloqueio(excluindo);
+            if (motivo) { avisar(motivo, 'erro'); return; }
             try {
               excluirRegistro(excluindo.id);
               app.recarregar();

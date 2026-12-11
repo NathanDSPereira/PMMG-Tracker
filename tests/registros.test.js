@@ -154,6 +154,48 @@ test('lerRegistros sanitiza a leitura do storage e listarRegistros não descarta
   assert.ok(depois.some((r) => r.id === 'ruim'));
 });
 
+test('R2: operações por id ausente ou ambíguo são bloqueadas sem alterar o storage', () => {
+  gravar('pmmg_tracker_materias', materias);
+  gravar('pmmg_tracker_assuntos', assuntos);
+  gravar('pmmg_tracker_registros', [
+    valido({ id: 'dup', acertos: 10 }),
+    valido({ id: 'dup', acertos: 20 }),
+    valido({ id: 'unico' }),
+    valido({ id: undefined }),
+  ]);
+  const brutoAntes = mem.get('pmmg_tracker_registros');
+
+  assert.throws(() => R.atualizarRegistro('dup', valido({ id: 'dup', acertos: 30 })), /Há 2 registros/);
+  assert.throws(() => R.excluirRegistro('dup'), /Há 2 registros/);
+  assert.throws(() => R.atualizarRegistro(undefined, valido()), /sem identificador/);
+  assert.throws(() => R.excluirRegistro(undefined), /sem identificador/);
+  assert.throws(() => R.atualizarRegistro('   ', valido()), /sem identificador/);
+  assert.throws(() => R.excluirRegistro('   '), /sem identificador/);
+  assert.throws(() => R.excluirRegistro('nao-existe'), /não encontrado/);
+
+  assert.equal(mem.get('pmmg_tracker_registros'), brutoAntes, 'nenhuma operação bloqueada pode gravar');
+});
+
+test('R2: ids com espaços são comparados pela chave canônica e preservados', () => {
+  gravar('pmmg_tracker_materias', materias);
+  gravar('pmmg_tracker_assuntos', assuntos);
+  gravar('pmmg_tracker_registros', [valido({ id: 'r1' }), valido({ id: ' r1 ' })]);
+  const brutoAntes = mem.get('pmmg_tracker_registros');
+
+  assert.throws(() => R.atualizarRegistro('r1', valido({ id: 'r1', acertos: 10 })), /Há 2 registros/);
+  assert.throws(() => R.excluirRegistro(' r1 '), /Há 2 registros/);
+  assert.equal(mem.get('pmmg_tracker_registros'), brutoAntes);
+
+  gravar('pmmg_tracker_registros', [valido({ id: ' r1 ' })]);
+  R.atualizarRegistro('r1', valido({ id: 'r1', acertos: 10 }));
+  const depois = JSON.parse(mem.get('pmmg_tracker_registros')).data;
+  assert.equal(depois[0].id, ' r1 ', 'id original preservado na edição');
+  assert.equal(depois[0].acertos, 10);
+
+  R.excluirRegistro('r1');
+  assert.equal(JSON.parse(mem.get('pmmg_tracker_registros')).data.length, 0);
+});
+
 test('série temporal ignora datas inválidas sem apagar os demais pontos', () => {
   const serie = C.serieTemporal([
     { data: '2026-12-01', totalQuestoes: 10, acertos: 5, tempoEstudo: 0 },

@@ -289,6 +289,30 @@ test('R1: serviço exige tempo explícito e persiste zero apenas quando informad
   );
 });
 
+test('R2: chaveIdentidade canonicaliza as bordas e preserva o id original', () => {
+  assert.equal(G.chaveIdentidade(' r1 '), 'r1');
+  assert.equal(G.idDeRegistro({ id: ' r1 ' }), ' r1 ');
+  assert.equal(G.chaveIdentidade('   '), null);
+
+  const { avaliacoes, problemas } = G.classificarRegistros([
+    base({ id: 'r1' }),
+    base({ id: ' r1 ' }),
+    base({ id: 'dup' }),
+    base({ id: 'dup' }),
+    base({ id: undefined }),
+  ], ctx, REF);
+
+  assert.deepEqual(avaliacoes.map((a) => a.id), ['r1', ' r1 ', 'dup', 'dup', null]);
+  for (const avaliacao of avaliacoes.slice(0, 4)) {
+    assert.ok(avaliacao.problemasIdentidade.some((p) => p.mensagem === 'identificador repetido'));
+  }
+  assert.equal(new Set(avaliacoes.map((a) => a._key)).size, 5);
+  assert.equal(problemas.filter((p) => p.motivos.includes('identificador repetido')).length, 4);
+
+  const { registros } = V.normalizarRegistrosLidos([base({ id: ' r1 ' })], ctx, REF);
+  assert.equal(registros[0].id, ' r1 ', 'a leitura preserva o id original');
+});
+
 test('campos internos não são persistidos e o id ausente continua ausente', () => {
   gravar(KEYS.materias, materias);
   gravar(KEYS.assuntos, assuntos);
