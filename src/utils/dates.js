@@ -4,6 +4,12 @@ const pad = (n) => String(n).padStart(2, '0');
 export const toISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const hoje = () => toISO(new Date());
 
+// Data local do usuário, sem passar por UTC (toISOString adiantaria/atrasaria o dia).
+export const hojeLocal = () => hoje();
+
+// Comparação lexical entre strings 'AAAA-MM-DD' locais. Data inválida nunca é futura.
+export const ehDataFutura = (iso, ref = hojeLocal()) => isDataValida(iso) && iso > ref;
+
 export function parseISO(iso) {
   const [a, m, d] = iso.split('-').map(Number);
   return new Date(a, m - 1, d, 12);

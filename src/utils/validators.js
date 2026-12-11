@@ -1,5 +1,6 @@
-import { hoje, isDataValida } from './dates.js';
+import { hojeLocal, isDataValida } from './dates.js';
 import { normalizar } from './formatters.js';
+import { avaliarRegistro, classificarRegistros } from './registroRegras.js';
 
 const vazio = (v) => v === '' || v === null || v === undefined;
 const inteiroNaoNegativo = (v) => Number.isInteger(v) && v >= 0;
@@ -21,28 +22,107 @@ export function normalizarRegistro(e) {
 }
 
 // Retorna { campo: mensagem }. Objeto vazio = registro válido (regras da seção 5.2).
-export function validarRegistro(entrada, { materias, assuntos }, ref = hoje()) {
+// Usa o mesmo contrato de `avaliarRegistro`, acrescentando apenas as mensagens de formulário.
+export function validarRegistro(entrada, { materias, assuntos }, ref = hojeLocal()) {
   const r = normalizarRegistro(entrada);
+  const avaliacao = avaliarRegistro(r, { materias, assuntos }, ref);
   const erros = {};
-  if (!isDataValida(r.data)) erros.data = 'Informe uma data válida.';
-  else if (r.data > ref) erros.data = 'A data não pode ser no futuro.';
-  if (!materias.some((m) => m.id === r.materiaId)) erros.materiaId = 'Selecione uma matéria cadastrada.';
-  if (r.assuntoId && !assuntos.some((a) => a.id === r.assuntoId && a.materiaId === r.materiaId)) {
-    erros.assuntoId = 'Este assunto não pertence à matéria selecionada.';
-  }
-  if (!inteiroNaoNegativo(r.tempoEstudo)) erros.tempoEstudo = 'Informe o tempo em minutos inteiros (0 ou mais).';
-  if (entrada.semQuestoes) {
-    if (!erros.tempoEstudo && r.tempoEstudo === 0) erros.tempoEstudo = 'Sem questões, informe o tempo de estudo.';
-  } else {
-    if (!Number.isInteger(r.totalQuestoes) || r.totalQuestoes <= 0) {
-      erros.totalQuestoes = 'O total de questões deve ser um número inteiro maior que zero.';
+  const registrar = (campo, mensagem) => {
+    if (!erros[campo]) erros[campo] = mensagem;
+  };
+
+  for (const problema of avaliacao.problemas) {
+    switch (problema.campo) {
+      case 'data':
+        registrar('data', problema.mensagem === 'data futura' ? 'A data não pode ser no futuro.' : 'Informe uma data válida.');
+        break;
+      case 'materiaId':
+        registrar('materiaId', 'Selecione uma matéria cadastrada.');
+        break;
+      case 'assuntoId':
+        registrar('assuntoId', 'Este assunto não pertence à matéria selecionada.');
+        break;
+      case 'totalQuestoes':
+        registrar('totalQuestoes', 'O total de questões deve ser um número inteiro maior que zero.');
+        break;
+      case 'acertos':
+        registrar(
+          'acertos',
+          problema.mensagem === 'acertos maiores que o total'
+            ? 'Os acertos não podem superar o total de questões.'
+            : 'Informe os acertos (número inteiro, não negativo).',
+        );
+        break;
+      case 'tempoEstudo':
+        registrar('tempoEstudo', 'Informe o tempo em minutos inteiros (0 ou mais).');
+        break;
+      case 'registro':
+        if (problema.mensagem === 'sem questões e sem tempo de estudo') {
+          registrar('tempoEstudo', 'Sem questões, informe o tempo de estudo.');
+        }
+        break;
+      default:
+        break;
     }
-    if (!inteiroNaoNegativo(r.acertos)) erros.acertos = 'Informe os acertos (número inteiro, não negativo).';
-    else if (!erros.totalQuestoes && r.acertos > r.totalQuestoes) {
-      erros.acertos = 'Os acertos não podem superar o total de questões.';
-    }
   }
+
+  // Regra específica do formulário: sem a marcação "apenas estudo", o total precisa ser > 0.
+  if (!entrada.semQuestoes) {
+    const total = Number(r.totalQuestoes);
+    if (!Number.isInteger(total) || total <= 0) {
+      registrar('totalQuestoes', 'O total de questões deve ser um número inteiro maior que zero.');
+    }
+  } else if (r.tempoEstudo === 0) {
+    registrar('tempoEstudo', 'Sem questões, informe o tempo de estudo.');
+  }
+
   return erros;
+}
+
+// Política de leitura de registros (T-02 / F12, evoluída na CT-01):
+// - nenhum registro é descartado: quantidade e ordem são preservadas;
+// - a classificação decide validade/elegibilidade e sinaliza cada campo;
+// - campos internos (_key/_valido/_elegivel...) existem só em runtime e nunca
+//   são gravados no LocalStorage;
+// - id ausente continua ausente (não é fabricado como __sem_id_N).
+// A exibição mantém coerções seguras; ausência de campo numérico ainda aparece
+// como 0 nesta etapa — a troca para null faz parte da CT-04.
+export function normalizarRegistrosLidos(lista, { materias = [], assuntos = [] } = {}, ref = hojeLocal()) {
+  const brutos = Array.isArray(lista) ? lista : [];
+  const { avaliacoes, problemas, resumo } = classificarRegistros(brutos, { materias, assuntos }, ref);
+
+  const texto = (valor) => {
+    if (valor === null || valor === undefined || typeof valor === 'string') return String(valor ?? '');
+    if (typeof valor === 'number' || typeof valor === 'boolean') return String(valor);
+    return '';
+  };
+
+  const registros = brutos.map((bruto, indice) => {
+    const base = bruto && typeof bruto === 'object' && !Array.isArray(bruto) ? bruto : null;
+    const avaliacao = avaliacoes[indice];
+    const registro = {
+      ...base,
+      data: typeof base?.data === 'string' ? base.data : '',
+      materiaId: typeof base?.materiaId === 'string' ? base.materiaId : '',
+      assuntoId: typeof base?.assuntoId === 'string' && base.assuntoId ? base.assuntoId : null,
+      banca: texto(base?.banca),
+      totalQuestoes: avaliacao.valores.totalQuestoes ?? 0,
+      acertos: avaliacao.valores.acertos ?? 0,
+      tempoEstudo: avaliacao.valores.tempoEstudo ?? 0,
+      observacoes: texto(base?.observacoes),
+      createdAt: typeof base?.createdAt === 'string' ? base.createdAt : '',
+      updatedAt: typeof base?.updatedAt === 'string' ? base.updatedAt : '',
+      _key: avaliacao._key,
+      _valido: avaliacao.valido,
+      _elegivelQuestoes: avaliacao.elegivelQuestoes,
+      _elegivelTempo: avaliacao.elegivelTempo,
+    };
+    if (avaliacao.id) registro.id = avaliacao.id;
+    else delete registro.id;
+    return registro;
+  });
+
+  return { registros, problemas, resumo };
 }
 
 export function validarNome(nome, existentes, idAtual) {

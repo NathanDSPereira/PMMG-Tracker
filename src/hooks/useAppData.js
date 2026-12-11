@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listarAssuntos, listarMaterias, inicializar } from '../services/materiaService.js';
-import { listarRegistros } from '../services/registroService.js';
+import { lerRegistros } from '../services/registroService.js';
 import { lerSettings } from '../services/settingsService.js';
 import { chavesComFalha, disponivel, observar } from '../services/storageService.js';
 
 function carregar() {
-  const dados = {
-    registros: listarRegistros(),
-    materias: [...listarMaterias()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
-    assuntos: [...listarAssuntos()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
-    settings: lerSettings(),
-  };
-  return { ...dados, falhas: chavesComFalha() };
+  const materias = [...listarMaterias()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const assuntos = [...listarAssuntos()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const { registros, problemas } = lerRegistros({ materias, assuntos });
+  const dados = { registros, materias, assuntos, settings: lerSettings() };
+  return { ...dados, falhas: chavesComFalha(), problemasRegistros: problemas };
 }
 
 // Estado único: toda gravação passa por recarregar(), o que atualiza indicadores e gráficos (6.5).

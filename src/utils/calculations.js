@@ -1,5 +1,10 @@
 // Todos os cálculos estatísticos ficam centralizados aqui (documento, seções 6 e 13).
-import { addDias, diffDias, hoje, inicioMes, inicioSemana, parseISO, toISO } from './dates.js';
+import { addDias, diffDias, hoje, inicioMes, inicioSemana, isDataValida, parseISO, toISO } from './dates.js';
+
+const numeroFinito = (v) => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : 0;
+};
 
 export const calcularErros = (total, acertos) => total - acertos;
 // null = sem questões, logo sem aproveitamento (regra 6.6).
@@ -9,18 +14,21 @@ export const calcularPercentualErros = (total, acertos) =>
 
 // Aproveitamento agregado = soma dos acertos / soma das questões (regra 6.4).
 export function resumir(registros) {
+  const lista = Array.isArray(registros) ? registros : [];
   let questoes = 0;
   let acertos = 0;
   let tempo = 0;
   let sessoesComQuestoes = 0;
-  for (const r of registros) {
-    questoes += r.totalQuestoes;
-    acertos += r.acertos;
-    tempo += r.tempoEstudo;
-    if (r.totalQuestoes > 0) sessoesComQuestoes += 1;
+  for (const item of lista) {
+    const r = item ?? {};
+    const total = numeroFinito(r.totalQuestoes);
+    questoes += total;
+    acertos += numeroFinito(r.acertos);
+    tempo += numeroFinito(r.tempoEstudo);
+    if (total > 0) sessoesComQuestoes += 1;
   }
   return {
-    sessoes: registros.length,
+    sessoes: lista.length,
     questoes,
     acertos,
     erros: calcularErros(questoes, acertos),
@@ -33,7 +41,7 @@ export function resumir(registros) {
 
 export function agrupar(registros, chave) {
   const grupos = new Map();
-  for (const r of registros) {
+  for (const r of Array.isArray(registros) ? registros : []) {
     const k = chave(r);
     if (!grupos.has(k)) grupos.set(k, []);
     grupos.get(k).push(r);
@@ -45,10 +53,11 @@ export const porMateria = (registros) => agrupar(registros, (r) => r.materiaId);
 export const porAssunto = (registros) => agrupar(registros.filter((r) => r.assuntoId), (r) => r.assuntoId);
 
 // Bancas são texto livre: agrupa ignorando maiúsculas e espaços.
+const nomeBanca = (r) => String(r?.banca ?? '').trim();
 export function porBanca(registros) {
-  return agrupar(registros, (r) => r.banca.trim().toLocaleUpperCase('pt-BR')).map((g) => ({
+  return agrupar(registros, (r) => nomeBanca(r).toLocaleUpperCase('pt-BR')).map((g) => ({
     ...g,
-    nome: g.id ? g.registros[0].banca.trim() : 'Não informada',
+    nome: nomeBanca(g.registros[0]) || 'Não informada',
   }));
 }
 
@@ -89,13 +98,15 @@ function proximoBloco(inicio, g) {
 
 // Série contínua (inclui blocos sem estudo) para os gráficos temporais.
 export function serieTemporal(registros, intervalo = {}, granularidade = 'auto') {
-  const datas = registros.map((r) => r.data).sort();
+  // Registros sem data válida não entram na série, mas continuam preservados na lista.
+  const lista = (Array.isArray(registros) ? registros : []).filter((r) => isDataValida(r?.data));
+  const datas = lista.map((r) => r.data).sort();
   const de = intervalo.de || datas[0];
   const ultima = datas[datas.length - 1];
   const ate = intervalo.ate || (ultima > hoje() ? ultima : hoje());
   if (!de || de > ate) return { granularidade: 'dia', pontos: [] };
   const g = granularidade === 'auto' ? granularidadeAuto(de, ate) : granularidade;
-  const grupos = new Map(agrupar(registros, (r) => inicioDoBloco(r.data, g)).map((x) => [x.id, x]));
+  const grupos = new Map(agrupar(lista, (r) => inicioDoBloco(r.data, g)).map((x) => [x.id, x]));
   const pontos = [];
   for (let b = inicioDoBloco(de, g); b <= ate; b = proximoBloco(b, g)) {
     pontos.push({ inicio: b, ...(grupos.get(b) || resumir([])) });

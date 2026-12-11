@@ -33,6 +33,14 @@ export default function App() {
                 Não foi possível ler parte dos dados ({app.falhas.join(', ')}). Uma cópia foi guardada com o sufixo “_corrompido”. Importe um backup em Configurações.
               </div>
             )}
+            {app.problemasRegistros?.length > 0 && (
+              <div className="alert" role="alert">
+                {app.problemasRegistros.length === 1
+                  ? 'Há 1 registro com dados incompletos ou inválidos.'
+                  : `Há ${app.problemasRegistros.length} registros com dados incompletos ou inválidos.`}
+                {' '}Os registros foram preservados — revise-os no Histórico.
+              </div>
+            )}
             <Pagina app={app} navegar={navegar} />
           </main>
         </div>
