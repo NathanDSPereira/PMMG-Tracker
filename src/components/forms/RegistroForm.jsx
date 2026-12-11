@@ -4,7 +4,7 @@ import { salvarAssunto } from '../../services/materiaService.js';
 import { calcularAproveitamento, calcularErros, calcularPercentualErros } from '../../utils/calculations.js';
 import { hoje } from '../../utils/dates.js';
 import { formatPercent } from '../../utils/formatters.js';
-import { validarRegistro } from '../../utils/validators.js';
+import { registroParaFormulario, validarRegistro } from '../../utils/validators.js';
 import { IconMais } from '../common/icons.js';
 import { Campo, Formulario, useToast } from '../common/ui.jsx';
 
@@ -12,18 +12,9 @@ const vazio = () => ({
   data: hoje(), materiaId: '', assuntoId: '', banca: '', totalQuestoes: '', acertos: '', tempoEstudo: '', observacoes: '', semQuestoes: false,
 });
 
-function doRegistro(r) {
-  const semQuestoes = r.totalQuestoes === 0;
-  return {
-    ...r, assuntoId: r.assuntoId || '', semQuestoes,
-    totalQuestoes: semQuestoes ? '' : String(r.totalQuestoes), acertos: semQuestoes ? '' : String(r.acertos),
-    tempoEstudo: String(r.tempoEstudo),
-  };
-}
-
 export default function RegistroForm({ app, registro, onSalvar, onCancelar }) {
   const avisar = useToast();
-  const [f, setF] = useState(() => (registro ? doRegistro(registro) : vazio()));
+  const [f, setF] = useState(() => (registro ? registroParaFormulario(registro) : vazio()));
   const [erros, setErros] = useState({});
   const [novoAssunto, setNovoAssunto] = useState(null);
 

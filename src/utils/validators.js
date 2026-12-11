@@ -20,6 +20,32 @@ export function normalizarRegistro(e) {
   };
 }
 
+// Converte um registro (lido, com `_bruto`) para o estado do formulário.
+// Usa o valor bruto para não transformar ausência/valor inválido em 0:
+// - numérico ausente ou inválido fica vazio (''), nunca '0';
+// - zero explícito permanece '0';
+// - "sem questões" só quando o total bruto é explicitamente 0.
+export function registroParaFormulario(registro) {
+  const bruto = registro?._bruto ?? registro ?? {};
+  const numero = (valor) => {
+    const n = normalizarNumero(valor);
+    return n === null ? '' : String(n);
+  };
+  const totalBruto = normalizarNumero(bruto?.totalQuestoes);
+  const semQuestoes = totalBruto === 0;
+  return {
+    data: registro?.data ?? '',
+    materiaId: registro?.materiaId ?? '',
+    assuntoId: registro?.assuntoId || '',
+    banca: registro?.banca ?? '',
+    observacoes: registro?.observacoes ?? '',
+    semQuestoes,
+    totalQuestoes: semQuestoes ? '' : numero(bruto?.totalQuestoes),
+    acertos: semQuestoes ? '' : numero(bruto?.acertos),
+    tempoEstudo: numero(bruto?.tempoEstudo),
+  };
+}
+
 // Retorna { campo: mensagem }. Objeto vazio = registro válido (regras da seção 5.2).
 // Usa o mesmo contrato de `avaliarRegistro`, acrescentando apenas as mensagens de formulário.
 export function validarRegistro(entrada, { materias, assuntos }, ref = hojeLocal()) {
@@ -81,8 +107,9 @@ export function validarRegistro(entrada, { materias, assuntos }, ref = hojeLocal
 // Política de leitura de registros (T-02 / F12, evoluída na CT-01):
 // - nenhum registro é descartado: quantidade e ordem são preservadas;
 // - a classificação decide validade/elegibilidade e sinaliza cada campo;
-// - campos internos (_key/_valido/_elegivel...) existem só em runtime e nunca
+// - campos internos (_key/_valido/_elegivel/_bruto...) existem só em runtime e nunca
 //   são gravados no LocalStorage;
+// - `_bruto` guarda a referência do registro original para a edição não inventar 0.
 // - id ausente continua ausente (não é fabricado como __sem_id_N).
 // A exibição mantém coerções seguras; ausência de campo numérico ainda aparece
 // como 0 nesta etapa — a troca para null faz parte da CT-04.
@@ -115,6 +142,7 @@ export function normalizarRegistrosLidos(lista, { materias = [], assuntos = [] }
       _valido: avaliacao.valido,
       _elegivelQuestoes: avaliacao.elegivelQuestoes,
       _elegivelTempo: avaliacao.elegivelTempo,
+      _bruto: base,
     };
     if (avaliacao.id) registro.id = avaliacao.id;
     else delete registro.id;

@@ -10,7 +10,7 @@ globalThis.localStorage = {
   get length() { return mem.size; },
 };
 
-const { SCHEMA_VERSION } = await import('../src/data/config.js');
+const { KEYS, SCHEMA_VERSION } = await import('../src/data/config.js');
 const V = await import('../src/utils/validators.js');
 const C = await import('../src/utils/calculations.js');
 const R = await import('../src/services/registroService.js');
@@ -204,4 +204,117 @@ test('série temporal ignora datas inválidas sem apagar os demais pontos', () =
   assert.equal(serie.pontos.length, 2);
   assert.equal(serie.pontos[0].aproveitamento, 50);
   assert.equal(serie.pontos[1].aproveitamento, null);
+});
+
+test('E1: criarRegistro preserva irmãos brutos, inclusive legado sem tempoEstudo', () => {
+  gravar(KEYS.materias, materias);
+  gravar(KEYS.assuntos, assuntos);
+  const legado = {
+    id: 'legado', data: '2026-12-01', materiaId: 'm1', totalQuestoes: 10, acertos: 5,
+    campoDesconhecido: { x: 1 },
+  };
+  const irmao = valido({ id: 'irmao', totalQuestoes: 20, acertos: 10 });
+  gravar(KEYS.registros, [legado, irmao]);
+
+  R.criarRegistro({ data: '2026-12-02', materiaId: 'm1', totalQuestoes: 10, acertos: 5, tempoEstudo: 0, banca: 'FGV' });
+
+  const depois = JSON.parse(mem.get(KEYS.registros)).data;
+  assert.equal(depois.length, 3);
+  assert.deepEqual(depois[0], legado, 'legado deve permanecer objeto-idêntico no storage');
+  assert.equal('tempoEstudo' in depois[0], false, 'ausência de tempoEstudo não pode virar 0');
+  assert.deepEqual(depois[1], irmao);
+  assert.equal(depois[2].tempoEstudo, 0);
+});
+
+test('E1: atualizarRegistro altera apenas o alvo e preserva o irmão bruto', () => {
+  gravar(KEYS.materias, materias);
+  gravar(KEYS.assuntos, assuntos);
+  const legado = {
+    id: 'legado', data: '2026-12-01', materiaId: 'm1', totalQuestoes: 10, acertos: 5,
+    extra: 'manter', tempoEstudo: 'invalido',
+  };
+  const alvo = valido({ id: 'alvo', totalQuestoes: 20, acertos: 10 });
+  gravar(KEYS.registros, [legado, alvo]);
+
+  R.atualizarRegistro('alvo', {
+    data: '2026-12-01', materiaId: 'm1', totalQuestoes: 20, acertos: 15, tempoEstudo: 45, banca: 'FGV',
+  });
+
+  const depois = JSON.parse(mem.get(KEYS.registros)).data;
+  assert.deepEqual(depois[0], legado, 'irmão não selecionado deve ficar intacto');
+  assert.equal(depois[1].id, 'alvo');
+  assert.equal(depois[1].acertos, 15);
+  assert.equal(depois[1].tempoEstudo, 45);
+  assert.equal(depois[1].createdAt, alvo.createdAt, 'createdAt do alvo é preservado');
+});
+
+test('E1: excluirRegistro remove só a ocorrência e mantém ordem dos irmãos', () => {
+  gravar(KEYS.materias, materias);
+  gravar(KEYS.assuntos, assuntos);
+  const a = { id: 'a', data: '2026-12-01', materiaId: 'm1', totalQuestoes: 10, acertos: 5, semTempo: true };
+  const b = valido({ id: 'b' });
+  const c = { id: 'c', data: '2026-12-01', materiaId: 'm1', totalQuestoes: 30, acertos: 20 };
+  gravar(KEYS.registros, [a, b, c]);
+
+  R.excluirRegistro('b');
+
+  const depois = JSON.parse(mem.get(KEYS.registros)).data;
+  assert.deepEqual(depois, [a, c]);
+});
+
+test('E1: atualização inválida não grava no storage', () => {
+  gravar(KEYS.materias, materias);
+  gravar(KEYS.assuntos, assuntos);
+  gravar(KEYS.registros, [valido({ id: 'ok' })]);
+  const antes = mem.get(KEYS.registros);
+
+  assert.throws(
+    () => R.atualizarRegistro('ok', { data: '2026-12-01', materiaId: 'm1', totalQuestoes: 10, acertos: 5 }),
+    /tempo/i,
+  );
+  assert.equal(mem.get(KEYS.registros), antes, 'entrada inválida não pode escrever');
+});
+
+test('E1: irmãos nulos e primitivos são preservados no CRUD', () => {
+  gravar(KEYS.materias, materias);
+  gravar(KEYS.assuntos, assuntos);
+  const alvo = valido({ id: 'ok' });
+  gravar(KEYS.registros, [null, 'texto', 42, alvo]);
+
+  R.criarRegistro({ data: '2026-12-02', materiaId: 'm1', totalQuestoes: 10, acertos: 5, tempoEstudo: 0 });
+  let depois = JSON.parse(mem.get(KEYS.registros)).data;
+  assert.deepEqual(depois.slice(0, 3), [null, 'texto', 42]);
+  assert.equal(depois.length, 5);
+
+  R.atualizarRegistro('ok', { data: '2026-12-01', materiaId: 'm1', totalQuestoes: 10, acertos: 5, tempoEstudo: 30 });
+  depois = JSON.parse(mem.get(KEYS.registros)).data;
+  assert.deepEqual(depois.slice(0, 3), [null, 'texto', 42]);
+  assert.equal(depois.length, 5);
+
+  R.excluirRegistro('ok');
+  depois = JSON.parse(mem.get(KEYS.registros)).data;
+  assert.deepEqual(depois.slice(0, 3), [null, 'texto', 42]);
+  assert.equal(depois.length, 4);
+});
+
+test('E1: editar legado sem tempo exige valor explícito e grava só no alvo', () => {
+  gravar(KEYS.materias, materias);
+  gravar(KEYS.assuntos, assuntos);
+  const legado = { id: 'legado', data: '2026-12-01', materiaId: 'm1', totalQuestoes: 10, acertos: 5 };
+  const irmao = valido({ id: 'irmao' });
+  gravar(KEYS.registros, [legado, irmao]);
+  const antes = mem.get(KEYS.registros);
+
+  const alvo = R.lerRegistros().registros.find((r) => r.id === 'legado');
+  const form = V.registroParaFormulario(alvo);
+  assert.equal(form.tempoEstudo, '', 'tempo ausente deve abrir vazio, não 0');
+
+  assert.throws(() => R.atualizarRegistro('legado', form), /tempo/i);
+  assert.equal(mem.get(KEYS.registros), antes, 'sem valor explícito não pode gravar');
+
+  R.atualizarRegistro('legado', { ...form, tempoEstudo: 0 });
+  const depois = JSON.parse(mem.get(KEYS.registros)).data;
+  assert.equal(depois[0].tempoEstudo, 0);
+  assert.equal(depois[0].id, 'legado');
+  assert.deepEqual(depois[1], irmao, 'irmão permanece intacto');
 });

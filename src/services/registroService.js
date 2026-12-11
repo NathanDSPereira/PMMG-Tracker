@@ -7,18 +7,26 @@ import { gravar, ler } from './storageService.js';
 const contexto = () => ({ materias: ler(KEYS.materias, []), assuntos: ler(KEYS.assuntos, []) });
 
 // Lê e sanitiza os registros, devolvendo também os problemas encontrados (T-02).
+// Esta visão é apenas para exibição/cálculos; nunca é fonte de gravação.
 export function lerRegistros(ctx) {
   return normalizarRegistrosLidos(ler(KEYS.registros, []), ctx ?? contexto());
 }
 
-// Campos internos de runtime (ex.: _key) nunca são persistidos.
-const CAMPOS_INTERNOS = new Set(['_key', '_valido', '_elegivelQuestoes', '_elegivelTempo']);
+// Lista bruta do storage, sem sanitização: fonte exclusiva de gravação do CRUD.
+// Assim os registros não selecionados permanecem intactos (E1).
+function lerBrutos() {
+  const lista = ler(KEYS.registros, []);
+  return Array.isArray(lista) ? lista : [];
+}
+
+// Campos internos de runtime (ex.: _key, _bruto) nunca são persistidos.
+const CAMPOS_INTERNOS = new Set(['_key', '_valido', '_elegivelQuestoes', '_elegivelTempo', '_bruto']);
 const semCamposInternos = (registro) =>
   registro && typeof registro === 'object'
     ? Object.fromEntries(Object.entries(registro).filter(([campo]) => !CAMPOS_INTERNOS.has(campo)))
     : registro;
 
-// Nunca descarta registros: devolve todos, com tipos normalizados e sem campos internos.
+// Visão sanitizada para interface/exportação: nunca descarta registros.
 export const listarRegistros = () => lerRegistros().registros.map(semCamposInternos);
 
 function exigirId(id, acao) {
@@ -26,9 +34,10 @@ function exigirId(id, acao) {
 }
 
 // Compara identidades pela chave canônica, sem alterar o id original.
+// Tolera itens brutos nulos/primitivos preservados no array.
 function ocorrenciasPorIdentidade(lista, id) {
   const chave = chaveIdentidade(id);
-  return chave ? lista.filter((r) => chaveIdentidade(r.id) === chave) : [];
+  return chave ? lista.filter((r) => chaveIdentidade(r?.id) === chave) : [];
 }
 
 function exigirOperacaoUnica(ocorrencias, acao) {
@@ -46,28 +55,35 @@ function preparar(entrada) {
 export function criarRegistro(entrada) {
   const agora = new Date().toISOString();
   const registro = { id: novoId(), ...preparar(entrada), createdAt: agora, updatedAt: agora };
-  gravar(KEYS.registros, [...listarRegistros(), registro]);
+  // Acrescenta ao array bruto: nenhum registro existente é reescrito.
+  gravar(KEYS.registros, [...lerBrutos(), registro]);
   return registro;
 }
 
 export function atualizarRegistro(id, entrada) {
   exigirId(id, 'editado');
-  const lista = listarRegistros();
-  const ocorrencias = ocorrenciasPorIdentidade(lista, id);
+  const brutos = lerBrutos();
+  const ocorrencias = ocorrenciasPorIdentidade(brutos, id);
   exigirOperacaoUnica(ocorrencias, 'edição');
   const atual = ocorrencias[0];
   if (!atual) throw new Error('Registro não encontrado.');
-  const novo = { ...atual, ...preparar(entrada), updatedAt: new Date().toISOString() };
-  gravar(KEYS.registros, lista.map((r) => (r === atual ? novo : r)));
+  const indice = brutos.indexOf(atual);
+  // Só a ocorrência selecionada muda; campos internos dessa ocorrência não são gravados.
+  const novo = { ...semCamposInternos(atual), ...preparar(entrada), updatedAt: new Date().toISOString() };
+  const lista = [...brutos];
+  lista[indice] = novo;
+  gravar(KEYS.registros, lista);
   return novo;
 }
 
 export function excluirRegistro(id) {
   exigirId(id, 'excluído');
-  const lista = listarRegistros();
-  const ocorrencias = ocorrenciasPorIdentidade(lista, id);
+  const brutos = lerBrutos();
+  const ocorrencias = ocorrenciasPorIdentidade(brutos, id);
   exigirOperacaoUnica(ocorrencias, 'exclusão');
   const atual = ocorrencias[0];
   if (!atual) throw new Error('Registro não encontrado.');
-  gravar(KEYS.registros, lista.filter((r) => r !== atual));
+  const indice = brutos.indexOf(atual);
+  // Remove apenas a ocorrência selecionada, preservando ordem e demais itens brutos.
+  gravar(KEYS.registros, brutos.filter((_, i) => i !== indice));
 }

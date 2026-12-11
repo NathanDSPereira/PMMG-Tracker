@@ -313,6 +313,33 @@ test('R2: chaveIdentidade canonicaliza as bordas e preserva o id original', () =
   assert.equal(registros[0].id, ' r1 ', 'a leitura preserva o id original');
 });
 
+test('E1: edição de legado não inventa zero e preserva valor explícito', () => {
+  const ler = (bruto) => V.normalizarRegistrosLidos([bruto], ctx, REF).registros[0];
+
+  const semTempo = V.registroParaFormulario(ler(base({ tempoEstudo: undefined })));
+  assert.equal(semTempo.tempoEstudo, '');
+  assert.equal(semTempo.totalQuestoes, '40');
+  assert.equal(semTempo.acertos, '32');
+  assert.equal(semTempo.semQuestoes, false);
+  assert.ok(V.validarRegistro(semTempo, ctx, REF).tempoEstudo);
+  assert.deepEqual(V.validarRegistro({ ...semTempo, tempoEstudo: '0' }, ctx, REF), {});
+
+  const invalido = V.registroParaFormulario(ler(base({ tempoEstudo: 'abc' })));
+  assert.equal(invalido.tempoEstudo, '');
+
+  const zero = V.registroParaFormulario(ler(base({ totalQuestoes: 10, acertos: 5, tempoEstudo: 0 })));
+  assert.equal(zero.tempoEstudo, '0');
+
+  const estudo = V.registroParaFormulario(ler(base({ totalQuestoes: 0, acertos: 0, tempoEstudo: 30 })));
+  assert.equal(estudo.semQuestoes, true);
+  assert.equal(estudo.totalQuestoes, '');
+  assert.equal(estudo.tempoEstudo, '30');
+
+  const semTotal = V.registroParaFormulario(ler({ id: 'x', data: '2026-12-01', materiaId: 'm1', tempoEstudo: 30 }));
+  assert.equal(semTotal.semQuestoes, false, 'total ausente não vira "sem questões"');
+  assert.equal(semTotal.totalQuestoes, '');
+});
+
 test('campos internos não são persistidos e o id ausente continua ausente', () => {
   gravar(KEYS.materias, materias);
   gravar(KEYS.assuntos, assuntos);
@@ -321,7 +348,7 @@ test('campos internos não são persistidos e o id ausente continua ausente', ()
   const envelope = JSON.parse(mem.get(KEYS.registros));
   const bruto = envelope.data[0];
   assert.equal(bruto.id, criado.id);
-  for (const campo of ['_key', '_valido', '_elegivelQuestoes', '_elegivelTempo']) {
+  for (const campo of ['_key', '_valido', '_elegivelQuestoes', '_elegivelTempo', '_bruto']) {
     assert.equal(Object.prototype.hasOwnProperty.call(bruto, campo), false, `${campo} não deve ser persistido`);
   }
 
